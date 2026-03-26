@@ -1264,11 +1264,20 @@ All quantization introduces some accuracy loss, and higher compression generally
 stack: preview =9.0, ga 9.1+
 ```
 
-Use `rescore_vector` to automatically perform reranking. When you specify an `oversample` value, approximate kNN will:
+Use `rescore_vector` to automatically perform reranking. When you specify an `oversample` value, the rescoring behavior depends on the search method:
+
+**Top-level `knn` search and [kNN retriever](elasticsearch://reference/elasticsearch/rest-apis/retrievers/knn-retriever.md) (global rescoring):**
+
+* Retrieve `num_candidates` candidates per shard using approximate search, collecting the top `k * oversample` candidates per shard without rescoring.
+* Merge candidates across all shards, keeping the global top `k * oversample` candidates.
+* Rescore those global candidates using the original vectors.
+* Return the final top `k` rescored results.
+
+**[`knn` query](elasticsearch://reference/query-languages/query-dsl/query-dsl-knn-query.md) (per-shard rescoring):**
 
 * Retrieve `num_candidates` candidates per shard.
 * Rescore the top `k * oversample` candidates per shard using the original vectors.
-* Return the top `k` rescored candidates.
+* Return the top `k` rescored candidates per shard, then merge globally.
 
 Here is an example of using the `rescore_vector` option with the `oversample` parameter:
 
@@ -1288,12 +1297,12 @@ POST image-index/_search
 }
 ```
 
-This example will:
+This example uses the top-level `knn` search, so global rescoring applies:
 
-* Search using approximate kNN for the top 100 candidates.
-* Rescore the top 20 candidates (`oversample * k`) per shard using the original, non quantized vectors.
-* Return the top 10 (`k`) rescored candidates.
-* Merge the rescored candidates from all shards, and return the top 10 (`k`) results.
+* Search using approximate kNN for the top 100 candidates per shard, collecting the top 20 (`k * oversample`) candidates per shard without rescoring.
+* Merge candidates across all shards, keeping the global top 20 candidates.
+* Rescore those 20 global candidates using the original, non-quantized vectors.
+* Return the top 10 (`k`) rescored results.
 
 #### The `on_disk_rescore` option
 ```{applies_to}
@@ -1311,7 +1320,7 @@ The following sections provide additional ways of rescoring:
 
 ##### Use the `rescore` section for top-level kNN search [dense-vector-knn-search-rescoring-rescore-section]
 
-You can use this option when you don’t want to rescore on each shard, but on the top results from all shards.
+You can use this option when you want to apply a custom rescoring function on the global top results from all shards.
 
 Use the [rescore section](elasticsearch://reference/elasticsearch/rest-apis/filter-search-results.md#rescore) in the `_search` request to rescore the top results from a kNN search.
 
